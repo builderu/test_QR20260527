@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>즉시 실행 가능한 입고확인 시스템</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { margin: 0; padding: 20px; background-color: #f0f2f5; display: flex; justify-content: center; }
+        .app-container { width: 100%; max-width: 500px; background: #ffffff; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #1a73e8; margin-top: 0; font-size: 1.6rem; }
+        
+        /* 카메라 스캔 영역 스타일 */
+        #scanner-container { width: 100%; border-radius: 8px; overflow: hidden; background: #000; position: relative; margin-bottom: 15px; }
+        #qr-reader { width: 100% !important; border: none !important; }
+        
+        /* 결과 및 상태창 */
+        .status-card { background: #f8f9fa; border-left: 5px solid #1a73e8; padding: 12px; border-radius: 4px; margin-bottom: 20px; }
+        .status-card h3 { margin: 0 0 5px 0; font-size: 0.95rem; color: #5f6368; }
+        #scanned-data { font-size: 1.2rem; font-weight: bold; color: #202124; word-break: break-all; }
+        #notice-msg { font-size: 0.85rem; color: #e8eaed; background: #3c4043; padding: 4px 8px; border-radius: 4px; display: inline-block; margin-top: 5px; display: none; }
+
+        /* 입고 내역 테이블 */
+        .history-section h3 { margin: 0 0 10px 0; font-size: 1.1rem; color: #3c4043; display: flex; justify-content: space-between; }
+        .history-table-wrapper { max-height: 250px; overflow-y: auto; border: 1px solid #dadce0; border-radius: 6px; }
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem; }
+        th, td { padding: 10px; border-bottom: 1px solid #dadce0; }
+        th { background-color: #f1f3f4; color: #3c4043; position: sticky; top: 0; }
+        tr:last-child td { border-bottom: none; }
+        .badge { background: #e6f4ea; color: #137333; padding: 3px 8px; border-radius: 4px; font-weight: bold; font-size: 0.8rem; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <h1>📦 물류 입고확인 시스템</h1>
+    
+    <div id="scanner-container">
+        <div id="qr-reader"></div>
+    </div>
+
+    <div class="status-card">
+        <h3>최근 인식된 바코드/QR</h3>
+        <div id="scanned-data">스캔 대기 중...</div>
+        <div id="notice-msg">처리 중... 잠시만 대기해주세요.</div>
+    </div>
+
+    <div class="history-section">
+        <h3>📥 실시간 입고 처리 내역 <span style="font-size: 0.8rem; color:#70757a;" id="total-count">총 0건</span></h3>
+        <div class="history-table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th width="30%">시간</th>
+                        <th width="50%">데이터</th>
+                        <th width="20%">상태</th>
+                    </tr>
+                </thead>
+                <tbody id="history-rows">
+                    </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    let lastScannedText = "";
+    let lastScannedTime = 0;
+    let totalCount = 0;
+    const delayTime = 2000; // 중복 스캔 방지 시간 (2초 = 2000ms)
+
+    // 스마트폰/PC 웹캠 스캐너 제어 객체 생성
+    const html5QrCode = new Html5Qrcode("qr-reader");
+
+    // 스캔 성공 시 실행될 함수
+    function onScanSuccess(decodedText, decodedResult) {
+        const currentTime = new Date().getTime();
+
+        // [핵심] 동일한 코드가 너무 빨리 연속 스캔되는 것을 방지
+        if (decodedText === lastScannedText && (currentTime - lastScannedTime) < delayTime) {
+            return; // 2초가 지나지 않았다면 처리하지 않고 무시
+        }
+
+        // 스캔 기록 업데이트
+        lastScannedText = decodedText;
+        lastScannedTime = currentTime;
+
+        // UI 표시 변경
+        document.getElementById("scanned-data").innerText = decodedText;
+        showNoticeMessage(); // "처리 중..." 메시지 잠깐 띄우기
+        playBeep(); // 알림음 재생
+
+        // 테이블에 입고 기록 추가
+        totalCount++;
+        document.getElementById("total-count").innerText = `총 ${totalCount}건`;
+        
+        const now = new Date().toLocaleTimeString();
+        const newRow = `<tr>
+            <td>${now}</td>
+            <td><strong>${decodedText}</strong></td>
+            <td><span class="badge">입고완료</span></td>
+        </tr>`;
+        
+        const tbody = document.getElementById("history-rows");
+        tbody.insertAdjacentHTML('afterbegin', newRow);
+    }
+
+    // 중복 방지 안내 문구를 보여주는 함수
+    function showNoticeMessage() {
+        const msg = document.getElementById("notice-msg");
+        msg.style.display = "inline-block";
+        setTimeout(() => {
+            msg.style.display = "none";
+        }, delayTime);
+    }
+
+    // 웹 오디오 API를 이용한 비프음(삑-) 재생 함수
+    function playBeep() {
+        try {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.type = 'sine';
+            oscillator.frequency.setValueAtTime(1200, audioCtx.currentTime); // 음 높이
+            gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime); // 볼륨
+            oscillator.start();
+            oscillator.stop(audioCtx.currentTime + 0.08); // 0.08초 동안 재생
+        } catch (e) {
+            console.log("오디오 재생 실패 (사용자 상호작용 필요)");
+        }
+    }
+
+    // 카메라 시작 설정
+    const config = { 
+        fps: 15, // 초당 스캔 프레임 수
+        qrbox: function(viewfinderWidth, viewfinderHeight) {
+            // 화면 크기에 맞게 스캔 상자 크기 동적 조절
+            const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+            const edgeSize = Math.floor(minEdge * 0.65);
+            return { width: edgeSize, height: edgeSize };
+        }
+    };
+
+    // 카메라 구동 (facingMode: "environment"로 후면 카메라를 우선 요청)
+    html5QrCode.start(
+        { facingMode: "environment" }, 
+        config, 
+        onScanSuccess
+    ).catch(err => {
+        console.error("카메라 시작 실패: ", err);
+        document.getElementById("scanned-data").innerText = "카메라를 찾을 수 없거나 권한이 거부되었습니다.";
+    });
+</script>
+
+</body>
+</html>
